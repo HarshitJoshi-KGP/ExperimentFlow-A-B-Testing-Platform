@@ -1,6 +1,7 @@
 # ExperimentFlow: A/B Testing Engine
 
 [![tests](https://github.com/HarshitJoshi-KGP/ExperimentFlow-A-B-Testing-Platform/actions/workflows/tests.yml/badge.svg)](https://github.com/HarshitJoshi-KGP/ExperimentFlow-A-B-Testing-Platform/actions/workflows/tests.yml)
+[![Live demo](https://img.shields.io/badge/demo-Streamlit-ff4b4b.svg)](https://7ybewph5hujlkzskghg4t8.streamlit.app/)
 
 Assigns users to variants, tracks events, and answers one question: ship, keep the current version, or
 wait for more data. REST API and dashboard included.
