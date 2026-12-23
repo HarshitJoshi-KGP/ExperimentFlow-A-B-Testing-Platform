@@ -1,0 +1,7 @@
+# The app's own styles assume a dark page, so do not follow the visitor's light mode.
+[theme]
+base = "dark"
+primaryColor = "#ff8c32"
+backgroundColor = "#08080e"
+secondaryBackgroundColor = "#15151c"
+textColor = "#e0dbd2"

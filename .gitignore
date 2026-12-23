@@ -1,4 +1,6 @@
 # Database
+.streamlit/secrets.toml
+.pytest_cache/
 ab_testing.db
 *.db
 

@@ -45,7 +45,11 @@ class StatsEngine:
             [control_conversions,  control_total  - control_conversions],
             [treatment_conversions, treatment_total - treatment_conversions],
         ]
-        chi2, p_value, _, _ = sp_stats.chi2_contingency(table, correction=False)
+        # The test is undefined while an arm is empty or all users behave alike: nothing to conclude yet
+        if min(np.sum(table, axis=0)) == 0 or min(np.sum(table, axis=1)) == 0:
+            p_value = 1.0
+        else:
+            p_value = sp_stats.chi2_contingency(table, correction=False)[1]
 
         # Wilson confidence interval for treatment rate
         ci_lower, ci_upper = self._wilson_ci(treatment_conversions, treatment_total)
@@ -55,7 +59,7 @@ class StatsEngine:
             treatment_mean=round(treatment_rate, 4),
             lift_percent=round(lift, 2),
             p_value=round(p_value, 4),
-            significant=p_value < alpha,
+            significant=bool(p_value < alpha),
             confidence_pct=round((1 - p_value) * 100, 1),
             control_n=control_total,
             treatment_n=treatment_total,
@@ -87,7 +91,7 @@ class StatsEngine:
             treatment_mean=round(float(t.mean()), 4),
             lift_percent=round(lift, 2),
             p_value=round(p_value, 4),
-            significant=p_value < alpha,
+            significant=bool(p_value < alpha),
             confidence_pct=round((1 - p_value) * 100, 1),
             control_n=len(c),
             treatment_n=len(t),
@@ -106,30 +110,27 @@ class StatsEngine:
         min_detectable_effect: float = 0.05,  # pre-specified H1 effect (absolute pp)
     ) -> dict:
         """
-        Sequential Probability Ratio Test.
+        Two-sample Sequential Probability Ratio Test on the difference in rates.
 
-        H0: treatment rate == control rate (p0)
-        H1: treatment rate == control rate + min_detectable_effect (p1)
+        H0: treatment rate - control rate = 0
+        H1: treatment rate - control rate = min_detectable_effect
 
-        p1 MUST be a fixed, pre-specified effect size decided before looking at
-        the data (kept consistent with the sample-size calculator's MDE) —
-        never the treatment group's own observed/MLE rate. Plugging the data's
-        own rate in as the alternative turns this into a self-fulfilling
-        statistic that hits "STOP" far more easily than the classical test,
-        which is what caused SPRT to contradict the chi-squared result.
+        Both rates are estimated, so the variance includes both arms. (An earlier version
+        treated the observed control rate as exact, which tripled the false-positive rate:
+        see scripts/error_rates.py.)
+
+        min_detectable_effect must be fixed before looking at the data. Using the observed
+        effect instead would make the test far too eager to stop.
 
         This method reports ONLY the sequential-test outcome (CONTINUE / STOP
-        and which boundary). It never recommends shipping or deploying —
+        and which boundary). It never recommends shipping or deploying:
         that call belongs solely to `final_verdict()`.
         """
         A = math.log((1 - beta) / alpha)   # upper boundary → reject H0
         B = math.log(beta / (1 - alpha))   # lower boundary → accept H0
 
-        p0 = control_conversions / max(control_total, 1)
-        # Fixed, pre-specified alternative — clipped to a valid probability
-        p1 = min(max(p0 + min_detectable_effect, 1e-6), 1 - 1e-6)
-
-        if treatment_total == 0 or p0 <= 0 or p0 >= 1:
+        pooled = (control_conversions + treatment_conversions) / max(control_total + treatment_total, 1)
+        if control_total == 0 or treatment_total == 0 or pooled <= 0 or pooled >= 1:
             return {
                 "decision": "CONTINUE",
                 "favors": None,
@@ -139,9 +140,10 @@ class StatsEngine:
                 "lower_boundary": round(B, 4),
             }
 
-        # Log-likelihood ratio of the observed treatment data under H1 vs H0
-        llr = (treatment_conversions * math.log(p1 / p0) +
-               (treatment_total - treatment_conversions) * math.log((1 - p1) / (1 - p0)))
+        # Log-likelihood ratio of the observed difference, which is close to normal
+        diff = treatment_conversions / treatment_total - control_conversions / control_total
+        variance = pooled * (1 - pooled) * (1 / control_total + 1 / treatment_total)
+        llr = min_detectable_effect * (diff - min_detectable_effect / 2) / variance
 
         if llr >= A:
             decision, favors = "STOP", "treatment"

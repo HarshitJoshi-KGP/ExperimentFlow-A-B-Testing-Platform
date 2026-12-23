@@ -1,0 +1,25 @@
+{
+  "settings": {
+    "control_rate": 0.1,
+    "effect_points": 5.0,
+    "users_per_arm": 687,
+    "looks": 14,
+    "simulated_experiments": 20000
+  },
+  "ships_when_there_is_no_effect": {
+    "chi_squared_checked_once_at_the_end": 0.0256,
+    "chi_squared_checked_at_every_look": 0.11355,
+    "sprt": 0.03005,
+    "sprt_first_version_known_control_rate": 0.159,
+    "combined_verdict_at_every_look": 0.02955,
+    "sprt_mean_users_per_arm": 262.76335
+  },
+  "ships_when_the_effect_is_real": {
+    "chi_squared_checked_once_at_the_end": 0.8045,
+    "chi_squared_checked_at_every_look": 0.87635,
+    "sprt": 0.7161,
+    "sprt_first_version_known_control_rate": 0.78635,
+    "combined_verdict_at_every_look": 0.747,
+    "sprt_mean_users_per_arm": 397.7156
+  }
+}

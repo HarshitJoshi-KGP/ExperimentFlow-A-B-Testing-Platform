@@ -17,6 +17,14 @@ from core.assigner import ExperimentAssigner
 init_db()
 stats = StatsEngine()
 
+
+@st.cache_resource(show_spinner="Creating demo experiments...")
+def seed_if_empty():
+    """A fresh deployment has no database, so fill it with simulated experiments once."""
+    if not exp_svc.list_experiments():
+        from core.simulator import seed_demo
+        seed_demo()
+
 # ── Page config ────────────────────────────────────────────────────────────────
 st.set_page_config(page_title="A/B Testing Engine", page_icon="⚗️", layout="wide")
 
@@ -30,12 +38,13 @@ st.markdown("""
 }
 html,body,[class*="css"]{font-family:'DM Sans',sans-serif;color:var(--text);}
 .stApp{background:var(--bg);}
-#MainMenu,footer,header{visibility:hidden;}
+#MainMenu,footer{visibility:hidden;}
+.stApp > header{background:transparent;}
 .block-container{padding:1.5rem 3rem;}
 
 .metric-card{background:var(--surface);border:1px solid var(--border);
     border-radius:14px;padding:1.2rem 1.5rem;text-align:center;}
-.metric-val{font-family:'Syne',sans-serif;font-size:2rem;font-weight:800;color:var(--orange);}
+.metric-val{font-family:'Syne',sans-serif;font-size:1.6rem;white-space:nowrap;font-weight:800;color:var(--orange);}
 .metric-lbl{font-family:'DM Mono',monospace;font-size:0.6rem;
     letter-spacing:0.18em;color:var(--muted);text-transform:uppercase;margin-top:4px;}
 
@@ -66,6 +75,8 @@ h1,h2,h3{font-family:'Syne',sans-serif !important;}
     border-color:var(--border)!important;color:var(--text)!important;}
 </style>
 """, unsafe_allow_html=True)
+
+seed_if_empty()
 
 # ── Sidebar nav ────────────────────────────────────────────────────────────────
 st.sidebar.markdown("## ⚗️ A/B Testing Engine")
@@ -255,7 +266,7 @@ elif page == "📈 Results":
             ("Treatment currently appears better",   "Treatment does not currently appear better",   checks["treatment_appears_better"]),
             ("Statistical significance reached",      "Statistical significance not reached",         checks["statistical_significance_reached"]),
             ("Confidence score ≥ 95% reached",         "Confidence score has not reached 95%",          checks["confidence_threshold_met"]),
-            ("Sequential stopping boundary reached",   "Sequential stopping boundary not reached",      checks["sprt_agrees"]),
+            ("Sequential test favours the treatment", "Sequential test does not favour the treatment",    checks["sprt_agrees"]),
             ("Minimum sample size reached",           "Minimum sample size not yet reached",          checks["min_sample_reached"]),
         ]
         check_html = "<br>".join(
@@ -301,15 +312,19 @@ elif page == "📈 Results":
             st.plotly_chart(fig, use_container_width=True)
 
         with col_r:
-            # CI chart
+            # CI chart: each arm gets its own interval, which is not symmetric around the rate
+            means = [s["control_mean"]*100, s["treatment_mean"]*100]
+            bounds = [stats._wilson_ci(smr["control_converted"], smr["control_users"]),
+                      stats._wilson_ci(smr["treatment_converted"], smr["treatment_users"])]
             fig2 = go.Figure()
             fig2.add_trace(go.Scatter(
                 x=["Control", "Treatment"],
-                y=[s["control_mean"]*100, s["treatment_mean"]*100],
+                y=means,
                 error_y=dict(
                     type='data',
-                    array=[(s["ci_upper"]-s["ci_lower"])*50,
-                           (s["ci_upper"]-s["ci_lower"])*50],
+                    symmetric=False,
+                    array=[hi*100 - m for (lo, hi), m in zip(bounds, means)],
+                    arrayminus=[m - lo*100 for (lo, hi), m in zip(bounds, means)],
                     visible=True, color="#ff8c32"
                 ),
                 mode='markers',
@@ -327,11 +342,11 @@ elif page == "📈 Results":
         # ── Events over time ──
         df = exp_svc.get_events_df(sel_exp["id"])
         if not df.empty:
-            st.markdown("### Events Over Time")
+            st.markdown("### Events So Far")
             df["timestamp"] = pd.to_datetime(df["timestamp"])
-            df["date"] = df["timestamp"].dt.date
-            daily = df.groupby(["date","variant"]).size().reset_index(name="events")
-            fig3 = px.line(daily, x="date", y="events", color="variant",
+            daily = (df.sort_values("timestamp").assign(events=1)
+                       .assign(events=lambda d: d.groupby("variant")["events"].cumsum()))
+            fig3 = px.line(daily, x="timestamp", y="events", color="variant",
                            color_discrete_map={"control":"#888","treatment":"#ff8c32"})
             fig3.update_layout(
                 plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
@@ -341,7 +356,7 @@ elif page == "📈 Results":
 
         # ── Sample size progress ──
         needed = res["sample_size_needed"]
-        actual = max(smr["control_users"], smr["treatment_users"])
+        actual = min(smr["control_users"], smr["treatment_users"])
         pct    = min(100, int(actual / needed["per_variant"] * 100))
         st.markdown("### Sample Size Progress")
         st.progress(pct/100)
